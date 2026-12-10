@@ -2,11 +2,13 @@
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import router
-from app.core.config import get_settings
+from app.core.config import PROJECT_ROOT, get_settings
 from app.database.seed import seed_demo_data
 from app.database.session import SessionLocal, init_db
 
@@ -39,6 +41,22 @@ def create_app() -> FastAPI:
     @app.get("/health", tags=["Health"])
     def health_check():
         return {"status": "ok", "service": "DroneGuard AI"}
+
+    frontend_dist = PROJECT_ROOT / "frontend" / "dist"
+    index_html = frontend_dist / "index.html"
+    if frontend_dist.is_dir() and index_html.is_file():
+        assets_dir = frontend_dist / "assets"
+        if assets_dir.is_dir():
+            app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="frontend-assets")
+
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def serve_spa(full_path: str):
+            if full_path.startswith(("api/", "ws/")) or full_path in {"api", "ws"}:
+                raise HTTPException(status_code=404, detail="Not Found")
+            candidate = (frontend_dist / full_path).resolve()
+            if full_path and candidate.is_file() and candidate.is_relative_to(frontend_dist.resolve()):
+                return FileResponse(str(candidate))
+            return FileResponse(str(index_html))
 
     return app
 
