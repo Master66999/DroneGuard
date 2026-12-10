@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite3
+backend/data/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# Environment & IDE
+.env
+frontend/.env
+.vscode/
+.idea/
+
+# Runtime generated data (keep sample assets)
+data/.yolo_config/
+data/videos/uploads/
+data/frames/uploads/
+data/frames/live-camera-stream/
+data/frames/vid-*/
+data/frames/test-vid-*/
+data/frames/demo-*-run-*/
+*.tsbuildinfo

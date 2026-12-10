@@ -1,0 +1,87 @@
+{
+  "property": "Apex Industrial Warehouse",
+  "is_simulated": true,
+  "events": [
+    {
+      "event_id": 1,
+      "timestamp": "2026-12-06T14:00:00+00:00",
+      "location": "Parking Area",
+      "event_type": "vehicle_activity",
+      "description": "Routine daytime patrol logged 1 passenger car parked in Parking Area.",
+      "frame_id": 1,
+      "telemetry_id": 1
+    },
+    {
+      "event_id": 2,
+      "timestamp": "2026-12-07T16:00:00+00:00",
+      "location": "Restricted Storage Area",
+      "event_type": "perimeter_scan",
+      "description": "Automated sweep of Restricted Storage Area confirmed clear perimeter.",
+      "frame_id": 2,
+      "telemetry_id": 2
+    },
+    {
+      "event_id": 3,
+      "timestamp": "2026-12-09T23:58:00+00:00",
+      "location": "Main Gate",
+      "event_type": "person_detected",
+      "description": "Person (TRK-PER-003) detected near the Main Gate during restricted hours.",
+      "frame_id": 3,
+      "telemetry_id": 3
+    },
+    {
+      "event_id": 4,
+      "timestamp": "2026-12-10T00:01:00+00:00",
+      "location": "Main Gate",
+      "event_type": "person_tracking",
+      "description": "Same tracked person (TRK-PER-003) remains stationary near the Main Gate (180s elapsed).",
+      "frame_id": 4,
+      "telemetry_id": 4
+    },
+    {
+      "event_id": 5,
+      "timestamp": "2026-12-10T00:03:00+00:00",
+      "location": "Main Gate",
+      "event_type": "loitering_detected",
+      "description": "Loitering threshold exceeded near Main Gate: tracked person TRK-PER-003 present for 300s.",
+      "frame_id": 5,
+      "telemetry_id": 5
+    },
+    {
+      "event_id": 6,
+      "timestamp": "2026-12-10T12:00:00+00:00",
+      "location": "Main Gate",
+      "event_type": "vehicle_entry",
+      "description": "Blue truck (TRK-TRK-001) detected entering near Main Gate.",
+      "frame_id": 6,
+      "telemetry_id": 6
+    },
+    {
+      "event_id": 7,
+      "timestamp": "2026-12-10T12:02:00+00:00",
+      "location": "Main Gate",
+      "event_type": "person_detected",
+      "description": "Two people (TRK-PER-001, TRK-PER-002) detected near the Main Gate entrance alongside blue truck.",
+      "frame_id": 7,
+      "telemetry_id": 7
+    },
+    {
+      "event_id": 8,
+      "timestamp": "2026-12-10T12:05:00+00:00",
+      "location": "Loading Zone",
+      "event_type": "vehicle_movement",
+      "description": "Tracked blue truck (TRK-TRK-001) moved towards the Loading Zone freight bay.",
+      "frame_id": 8,
+      "telemetry_id": 8
+    },
+    {
+      "event_id": 9,
+      "timestamp": "2026-12-10T12:10:00+00:00",
+      "location": "Main Gate",
+      "event_type": "vehicle_exit",
+      "description": "Tracked blue truck (TRK-TRK-001) exited the property via Main Gate.",
+      "frame_id": 9,
+      "telemetry_id": 9
+    }
+  ]
+}

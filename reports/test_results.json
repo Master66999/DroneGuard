@@ -1,0 +1,90 @@
+{
+  "status": "passed",
+  "passed": 16,
+  "failed": 0,
+  "total": 16,
+  "duration_sec": 111.74,
+  "run_at": "2026-12-10 10:06:33 UTC",
+  "tests": [
+    {
+      "name": "test_01_truck_detection_stored",
+      "outcome": "passed",
+      "duration_ms": 49.9
+    },
+    {
+      "name": "test_02_person_detection_stored",
+      "outcome": "passed",
+      "duration_ms": 36.8
+    },
+    {
+      "name": "test_03_frame_timestamps_associated",
+      "outcome": "passed",
+      "duration_ms": 21.1
+    },
+    {
+      "name": "test_04_telemetry_linked_to_correct_frame",
+      "outcome": "passed",
+      "duration_ms": 30.2
+    },
+    {
+      "name": "test_05_loitering_alert_generated_after_threshold",
+      "outcome": "passed",
+      "duration_ms": 46.2
+    },
+    {
+      "name": "test_06_restricted_zone_entry_generates_alert",
+      "outcome": "passed",
+      "duration_ms": 29.4
+    },
+    {
+      "name": "test_07_battery_warning_generated",
+      "outcome": "passed",
+      "duration_ms": 28.3
+    },
+    {
+      "name": "test_08_event_search_returns_relevant_results",
+      "outcome": "passed",
+      "duration_ms": 186.8
+    },
+    {
+      "name": "test_09_agent_answers_using_stored_historical_events",
+      "outcome": "passed",
+      "duration_ms": 498.6
+    },
+    {
+      "name": "test_10_missing_data_does_not_produce_fabricated_answers",
+      "outcome": "passed",
+      "duration_ms": 23.9
+    },
+    {
+      "name": "test_11_video_processing_and_alert_update_api",
+      "outcome": "passed",
+      "duration_ms": 17947.7
+    },
+    {
+      "name": "test_12_agent_tool_dispatch_and_audit_log",
+      "outcome": "passed",
+      "duration_ms": 99.8
+    },
+    {
+      "name": "test_13_semantic_search_and_reid_profiles",
+      "outcome": "passed",
+      "duration_ms": 53.0
+    },
+    {
+      "name": "test_14_custom_polygon_geofence_and_low_battery_handoff",
+      "outcome": "passed",
+      "duration_ms": 39.2
+    },
+    {
+      "name": "test_15_schedules_and_webhook_dry_run_api",
+      "outcome": "passed",
+      "duration_ms": 151.2
+    },
+    {
+      "name": "test_16_supabase_status_and_sync_endpoint",
+      "outcome": "passed",
+      "duration_ms": 190.2
+    }
+  ]
+}
