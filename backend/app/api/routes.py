@@ -521,6 +521,7 @@ async def ingest_live_frame(
     file: UploadFile = File(...),
     location: str = Query("Main Gate"),
     conf: Optional[float] = Query(None, ge=0.10, le=0.90),
+    save_snapshot: bool = Query(True),
 ):
     content = await file.read()
     if not content:
@@ -529,7 +530,7 @@ async def ingest_live_frame(
         payload = monitoring_manager.process_live_frame_sync(
             image_bytes=content,
             location=location,
-            persist_record=True,
+            persist_record=save_snapshot,
             conf_override=conf,
         )
     except ValueError as exc:
@@ -771,8 +772,26 @@ async def ws_monitoring(websocket: WebSocket):
 # 5. Video Intelligence (Upload, OpenCV Extraction, YOLOv8/Tracker Processing)
 # ---------------------------------------------------------------------------
 @router.get("/api/videos", response_model=list[VideoRecordOut], summary="List uploaded and sample videos")
-def list_videos(db: Session = Depends(get_db)):
-    return db.query(VideoRecord).order_by(desc(VideoRecord.created_at)).all()
+def list_videos(
+    include_live: bool = Query(False),
+    db: Session = Depends(get_db),
+):
+    q = db.query(VideoRecord)
+    if not include_live:
+        q = q.filter(VideoRecord.id != "live-camera-stream")
+    return q.order_by(desc(VideoRecord.created_at)).all()
+
+
+@router.delete("/api/videos/{video_id}", summary="Delete an uploaded video and its extracted frames")
+def delete_video(video_id: str, db: Session = Depends(get_db)):
+    if video_id.startswith("demo-") or video_id == "live-camera-stream":
+        raise HTTPException(status_code=400, detail="Built-in demonstration and system streams cannot be deleted")
+    vid = db.query(VideoRecord).filter(VideoRecord.id == video_id).first()
+    if not vid:
+        raise HTTPException(status_code=404, detail="Video not found")
+    db.delete(vid)
+    db.commit()
+    return {"deleted": True, "id": video_id}
 
 
 @router.get("/api/videos/{video_id}/stream", summary="Serve video file for playback")
@@ -820,6 +839,11 @@ async def process_video(payload: VideoProcessRequest, db: Session = Depends(get_
     vid = db.query(VideoRecord).filter(VideoRecord.id == payload.video_id).first()
     if not vid:
         raise HTTPException(status_code=404, detail="Video record not found")
+    if vid.id == "live-camera-stream":
+        raise HTTPException(
+            status_code=400,
+            detail="Live camera stream frames are already indexed continuously; choose a recorded video file.",
+        )
     video_path = Path(vid.video_path)
     if not video_path.exists():
         raise HTTPException(status_code=404, detail="Video file missing on disk")
@@ -844,8 +868,13 @@ async def process_video(payload: VideoProcessRequest, db: Session = Depends(get_
     vid.status = "processing"
     db.flush()
 
-    # Clear prior frames for this video if re-processing
+    # Clear prior frames, events & alerts for this uploaded video if re-processing
     if not vid.id.startswith("demo-"):
+        old_frame_ids = [r[0] for r in db.query(VideoFrame.id).filter(VideoFrame.video_id == vid.id).all()]
+        if old_frame_ids:
+            old_events = db.query(Event).filter(Event.frame_id.in_(old_frame_ids)).all()
+            for old_ev in old_events:
+                db.delete(old_ev)
         db.query(VideoFrame).filter(VideoFrame.video_id == vid.id).delete()
         db.flush()
 
@@ -973,6 +1002,7 @@ async def process_video(payload: VideoProcessRequest, db: Session = Depends(get_
         "frames_processed": len(loaded_frames),
         "events_created": len(created_events),
         "alerts_generated": len(created_alerts),
+        "alerts": [_serialize_alert(a) for a in created_alerts],
         "frames": [_serialize_frame(f) for f in loaded_frames],
     }
 
@@ -980,16 +1010,20 @@ async def process_video(payload: VideoProcessRequest, db: Session = Depends(get_
 @router.get("/api/video/frames", response_model=list[VideoFrameOut], summary="List extracted video frames and detections")
 def list_video_frames(
     video_id: Optional[str] = None,
+    exclude_live: bool = Query(False),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
     limit: int = Query(100, ge=1, le=300),
     db: Session = Depends(get_db),
 ):
-    q = (
-        db.query(VideoFrame)
-        .options(joinedload(VideoFrame.detections), joinedload(VideoFrame.telemetry))
-        .order_by(desc(VideoFrame.timestamp), VideoFrame.frame_number.asc())
-    )
+    q = db.query(VideoFrame).options(joinedload(VideoFrame.detections), joinedload(VideoFrame.telemetry))
     if video_id:
         q = q.filter(VideoFrame.video_id == video_id)
+    elif exclude_live:
+        q = q.filter(VideoFrame.video_id != "live-camera-stream")
+    if order == "asc":
+        q = q.order_by(VideoFrame.id.asc())
+    else:
+        q = q.order_by(desc(VideoFrame.timestamp), VideoFrame.frame_number.asc())
     return [_serialize_frame(f) for f in q.limit(limit).all()]
 
 
@@ -1014,7 +1048,11 @@ def get_frame_image(frame_id: int, db: Session = Depends(get_db)):
     img_file = FRAMES_DIR / frame.image_path
     if not img_file.exists():
         raise HTTPException(status_code=404, detail="Frame image file not found")
-    return FileResponse(str(img_file), media_type="image/jpeg")
+    return FileResponse(
+        str(img_file),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1487,8 +1525,8 @@ async def stream_mjpeg():
 
 
 @router.get("/api/supabase/status", summary="Inspect Supabase Postgres connectivity and cloud vs local row counts")
-def supabase_status(db: Session = Depends(get_db)):
-    return get_supabase_status(db)
+def supabase_status(refresh: bool = Query(False), db: Session = Depends(get_db)):
+    return get_supabase_status(db, force_refresh=refresh)
 
 
 @router.post("/api/supabase/sync", summary="Synchronize local SQLite intelligence records to Supabase Postgres")

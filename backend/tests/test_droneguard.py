@@ -478,3 +478,33 @@ def test_16_supabase_status_and_sync_endpoint(db_session):
     sync_body = r_sync.json()
     assert "mode" in sync_body
     assert "synced" in sync_body
+
+
+def test_17_restricted_person_entry_multi_object_and_zone_isolation(db_session):
+    db, _, _ = db_session
+    drone = db.query(Drone).first()
+    settings_row = db.query(SystemSettings).first()
+    ts = datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc)
+
+    # First frame at Main Gate creates open alert for TRK-PER-001
+    fr1, dets1, ev1 = _create_frame_event(
+        db, drone, "test-vid-01", 1, ts, "Main Gate", [("person", 0.90, "TRK-PER-001")],
+        "Person TRK-PER-001 at Main Gate",
+    )
+    a1 = evaluate_event_rules(db, ev1, fr1, dets1, settings_row, drone)
+    assert any("Person" in a.title and "Main Gate" in a.title for a in a1)
+
+    # Second video at Restricted Storage Area with bicycle first AND TRK-PER-001 person second
+    fr2, dets2, ev2 = _create_frame_event(
+        db,
+        drone,
+        "test-vid-01",
+        2,
+        ts + timedelta(minutes=1),
+        "Restricted Storage Area",
+        [("bicycle", 0.80, "TRK-BIC-001"), ("person", 0.91, "TRK-PER-001")],
+        "Person TRK-PER-001 and bicycle entered Restricted Storage Area",
+    )
+    a2 = evaluate_event_rules(db, ev2, fr2, dets2, settings_row, drone)
+    titles = [a.title for a in a2]
+    assert any("Person" in t and "Restricted Storage Area" in t for t in titles)

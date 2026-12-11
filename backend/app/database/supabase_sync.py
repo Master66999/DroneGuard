@@ -72,7 +72,11 @@ def _supabase_headers(bearer_token: str | None = None) -> dict[str, str]:
     return headers
 
 
-def get_supabase_status(db: Session) -> dict[str, Any]:
+_STATUS_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
+_STATUS_TTL_SEC = 20.0
+
+
+def get_supabase_status(db: Session, force_refresh: bool = False) -> dict[str, Any]:
     """Check Supabase PostgREST reachability and compare local SQLite vs cloud row counts."""
     settings = get_settings()
     url = settings.supabase_url.strip().rstrip("/")
@@ -80,6 +84,15 @@ def get_supabase_status(db: Session) -> dict[str, Any]:
     has_service_role = bool(settings.supabase_service_role_key.strip())
 
     local_counts = {name: db.query(model).count() for name, model in TRACKED_TABLES}
+
+    if (
+        not force_refresh
+        and _STATUS_CACHE["data"] is not None
+        and (time.monotonic() - float(_STATUS_CACHE["ts"])) < _STATUS_TTL_SEC
+    ):
+        cached = dict(_STATUS_CACHE["data"])
+        cached["local_counts"] = local_counts
+        return cached
 
     if not url or not pub_key:
         return {
@@ -129,7 +142,7 @@ def get_supabase_status(db: Session) -> dict[str, Any]:
 
     latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
-    return {
+    result = {
         "configured": True,
         "connected": connected and error_msg is None,
         "project_ref": settings.supabase_project_ref or None,
@@ -142,6 +155,9 @@ def get_supabase_status(db: Session) -> dict[str, Any]:
         "cloud_counts": cloud_counts,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
+    _STATUS_CACHE["ts"] = time.monotonic()
+    _STATUS_CACHE["data"] = result
+    return result
 
 
 def _serialize_row(model_name: str, obj: Any) -> dict[str, Any]:
@@ -323,7 +339,7 @@ def sync_to_supabase(db: Session, auth_token: str | None = None) -> dict[str, An
 
     effective_token = service_key or (auth_token or "").strip()
     if not effective_token:
-        status = get_supabase_status(db)
+        status = get_supabase_status(db, force_refresh=True)
         return {
             "synced": False,
             "mode": "publishable_read_only",
@@ -375,7 +391,7 @@ def sync_to_supabase(db: Session, auth_token: str | None = None) -> dict[str, An
             else:
                 skipped_tables.append({"table": table_name, "detail": f"HTTP {resp.status_code}"})
 
-    status = get_supabase_status(db)
+    status = get_supabase_status(db, force_refresh=True)
     return {
         "synced": len(synced_tables) > 0,
         "mode": "service_role" if service_key else "operator_jwt",

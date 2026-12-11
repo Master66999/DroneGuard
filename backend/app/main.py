@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -29,6 +30,7 @@ def create_app() -> FastAPI:
         version="1.0.0",
         lifespan=lifespan,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=500)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list + ["*"],
@@ -56,7 +58,7 @@ def create_app() -> FastAPI:
             candidate = (frontend_dist / full_path).resolve()
             if full_path and candidate.is_file() and candidate.is_relative_to(frontend_dist.resolve()):
                 return FileResponse(str(candidate))
-            return FileResponse(str(index_html))
+            return FileResponse(str(index_html), headers={"Cache-Control": "no-cache"})
 
     return app
 

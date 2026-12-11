@@ -633,7 +633,7 @@ export const SettingsPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => api.getSupabaseStatus().then(setSbStatus).catch(() => {})}
+                  onClick={() => api.getSupabaseStatus(true).then(setSbStatus).catch(() => {})}
                   className="rounded border border-[#272B33] bg-[#0B0C0E] px-2.5 py-1 font-mono text-[10px] text-[#ECEFF4] hover:border-[#E5854B]/60"
                 >
                   Refresh

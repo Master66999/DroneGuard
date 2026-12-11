@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import time
 from typing import Any, Optional
 
 import cv2
@@ -83,6 +84,10 @@ class MonitoringManager:
                 db.commit()
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self._loop())
+        elif self.status == "running":
+            # Ensure immediate feedback on speed change or resume
+            self._task.cancel()
+            self._task = asyncio.create_task(self._loop())
         return {"status": self.status, "mode": self.mode, "playback_speed": self.playback_speed}
 
     def start_stream(self, stream_url: str, location: str = "Main Gate") -> dict[str, Any]:
@@ -131,19 +136,20 @@ class MonitoringManager:
         try:
             while self.status in ("running", "paused") and self.mode == "simulated":
                 if self.status == "paused":
-                    await asyncio.sleep(0.8)
+                    await asyncio.sleep(0.5)
                     continue
 
                 tick_payload = await asyncio.to_thread(self._step_once)
                 if tick_payload:
                     await self.broadcast(tick_payload)
 
-                sleep_sec = max(1.0, 3.0 / max(0.5, self.playback_speed))
+                sleep_sec = max(0.6, 2.4 / max(0.5, self.playback_speed))
                 await asyncio.sleep(sleep_sec)
         except asyncio.CancelledError:
             return
 
     async def _rtsp_loop(self) -> None:
+        consecutive_failures = 0
         try:
             while self.status in ("running", "paused") and self.mode == "rtsp":
                 if self.status == "paused":
@@ -152,8 +158,18 @@ class MonitoringManager:
 
                 payload = await asyncio.to_thread(self._read_and_process_rtsp_frame)
                 if payload:
+                    consecutive_failures = 0
                     await self.broadcast(payload)
-                await asyncio.sleep(1.2)
+                else:
+                    consecutive_failures += 1
+                    if consecutive_failures == 5:
+                        await self.broadcast(
+                            {
+                                "type": "stream_error",
+                                "error": f"No frames received from stream '{self.stream_url}'. Check URL or camera availability.",
+                            }
+                        )
+                await asyncio.sleep(0.9)
         except asyncio.CancelledError:
             return
 
@@ -188,16 +204,18 @@ class MonitoringManager:
         h, w = frame.shape[:2]
         self.live_frame_counter += 1
         now = datetime.now(timezone.utc)
+        t0 = time.perf_counter()
 
         with SessionLocal() as db:
             settings_row = db.query(SystemSettings).first()
             drone = db.query(Drone).order_by(Drone.role.asc(), Drone.id.asc()).first()
             base_conf = settings_row.confidence_threshold if settings_row else 0.35
-            conf = conf_override if conf_override is not None else min(base_conf, 0.22)
+            conf = conf_override if conf_override is not None else max(0.30, min(base_conf, 0.35))
 
-            # Full 80-class COCO detection at 960px to detect people + small handheld/tabletop items
-            dets = self._vision._detect_with_yolo(frame, conf, detect_all_classes=True, imgsz=960)
+            # Full 80-class COCO detection at 640px for responsive live FPS + small item capture
+            dets = self._vision._detect_with_yolo(frame, conf, detect_all_classes=True, imgsz=640)
             dets = self._live_tracker.update(dets, self.live_frame_counter)
+            inference_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
             # Draw annotated JPEG buffer for low-latency MJPEG stream subscribers
             annotated = frame.copy()
@@ -361,6 +379,7 @@ class MonitoringManager:
                 "status": self.status,
                 "mode": "live_camera",
                 "is_simulated": False,
+                "inference_ms": inference_ms,
                 "timestamp": now.isoformat(),
                 "width": w,
                 "height": h,
@@ -463,6 +482,24 @@ class MonitoringManager:
             frame_payload = None
             if current_frame:
                 dets = db.query(Detection).filter(Detection.frame_id == current_frame.id).all()
+                img_file = FRAMES_DIR / current_frame.image_path
+                if img_file.exists():
+                    img_bgr = cv2.imread(str(img_file))
+                    if img_bgr is not None:
+                        for d in dets:
+                            bb = d.bounding_box or {}
+                            col = (75, 133, 229) if d.object_type == "person" else (131, 181, 56)
+                            cv2.rectangle(
+                                img_bgr,
+                                (int(bb.get("x1", 0)), int(bb.get("y1", 0))),
+                                (int(bb.get("x2", 0)), int(bb.get("y2", 0))),
+                                col,
+                                2,
+                            )
+                        ok_sim, buf_sim = cv2.imencode(".jpg", img_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
+                        if ok_sim:
+                            self.latest_annotated_jpeg = buf_sim.tobytes()
+
                 frame_payload = {
                     "id": current_frame.id,
                     "video_id": current_frame.video_id,

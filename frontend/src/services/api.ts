@@ -100,12 +100,13 @@ export const api = {
   stopMonitoring: () =>
     request<{ status: string; playback_speed: number }>('/api/monitoring/stop', { method: 'POST' }),
 
-  ingestLiveFrame: (blob: Blob, location = 'Main Gate', conf = 0.22) => {
+  ingestLiveFrame: (blob: Blob, location = 'Main Gate', conf = 0.35, saveSnapshot = true) => {
     const fd = new FormData();
     fd.append('file', blob, 'webcam_frame.jpg');
     return request<{
       width: number;
       height: number;
+      inference_ms?: number;
       timestamp: string;
       frame: {
         id: number | null;
@@ -122,10 +123,13 @@ export const api = {
       };
       new_event: { id: number; description: string; severity: string; timestamp: string } | null;
       new_alerts: Array<{ id: number; title: string; severity: string }>;
-    }>(`/api/monitoring/ingest-frame?location=${encodeURIComponent(location)}&conf=${conf}`, {
-      method: 'POST',
-      body: fd,
-    });
+    }>(
+      `/api/monitoring/ingest-frame?location=${encodeURIComponent(location)}&conf=${conf}&save_snapshot=${saveSnapshot}`,
+      {
+        method: 'POST',
+        body: fd,
+      }
+    );
   },
 
   startLiveStream: (streamUrl: string, location = 'Main Gate') =>
@@ -198,7 +202,13 @@ export const api = {
       method: 'POST',
     }),
 
-  getVideos: () => request<VideoRecord[]>('/api/videos'),
+  getVideos: (includeLive = false) =>
+    request<VideoRecord[]>(`/api/videos${includeLive ? '?include_live=true' : ''}`),
+
+  deleteVideo: (videoId: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/videos/${encodeURIComponent(videoId)}`, {
+      method: 'DELETE',
+    }),
 
   uploadVideo: (file: File, title?: string) => {
     const fd = new FormData();
@@ -219,14 +229,25 @@ export const api = {
       frames_processed: number;
       events_created: number;
       alerts_generated: number;
+      alerts?: SecurityAlert[];
       frames: VideoFrame[];
     }>('/api/video/process', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  getVideoFrames: (videoId?: string) =>
-    request<VideoFrame[]>(`/api/video/frames${videoId ? `?video_id=${encodeURIComponent(videoId)}` : ''}`),
+  getVideoFrames: (
+    videoId?: string,
+    opts?: { excludeLive?: boolean; order?: 'asc' | 'desc'; limit?: number }
+  ) => {
+    const qs = new URLSearchParams();
+    if (videoId) qs.set('video_id', videoId);
+    if (opts?.excludeLive) qs.set('exclude_live', 'true');
+    if (opts?.order) qs.set('order', opts.order);
+    if (opts?.limit) qs.set('limit', String(opts.limit));
+    const qStr = qs.toString();
+    return request<VideoFrame[]>(`/api/video/frames${qStr ? `?${qStr}` : ''}`);
+  },
 
   getFrame: (frameId: number) => request<VideoFrame>(`/api/frames/${frameId}`),
 
@@ -371,7 +392,8 @@ export const api = {
       { method: 'POST' }
     ),
 
-  getSupabaseStatus: () => request<SupabaseStatusResponse>('/api/supabase/status'),
+  getSupabaseStatus: (refresh = false) =>
+    request<SupabaseStatusResponse>(`/api/supabase/status${refresh ? '?refresh=true' : ''}`),
 
   syncSupabase: (accessToken?: string) =>
     request<SupabaseSyncResponse>('/api/supabase/sync', {

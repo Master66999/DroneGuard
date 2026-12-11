@@ -34,6 +34,7 @@ export const AppLayout: React.FC = () => {
   const [propertyName, setPropertyName] = useState('Apex Industrial Warehouse');
   const [drone, setDrone] = useState<DroneStatus | null>(null);
   const [openAlerts, setOpenAlerts] = useState<SecurityAlert[]>([]);
+  const [openAlertCount, setOpenAlertCount] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [supabaseSession, setSupabaseSession] = useState<Session | null>(null);
@@ -51,7 +52,8 @@ export const AppLayout: React.FC = () => {
       ]);
       setPropertyName(settings.property_name);
       setDrone(mon.drone);
-      setOpenAlerts(alerts.slice(0, 5));
+      setOpenAlertCount(alerts.length);
+      setOpenAlerts(alerts.slice(0, 6));
     } catch {
       // keep existing state on transient error
     }
@@ -79,8 +81,14 @@ export const AppLayout: React.FC = () => {
       onStatus: (status) => setRealtimeStatus(status.toLowerCase()),
     });
 
+    const handleAlertsRefresh = () => {
+      void refreshShell();
+    };
+    window.addEventListener('droneguard:alerts-updated', handleAlertsRefresh);
+
     return () => {
       clearInterval(timer);
+      window.removeEventListener('droneguard:alerts-updated', handleAlertsRefresh);
       unsubAuth?.();
       unsubRealtime();
     };
@@ -166,9 +174,9 @@ export const AppLayout: React.FC = () => {
                 aria-label="Notifications"
               >
                 <Bell className="h-3.5 w-3.5" />
-                {openAlerts.length > 0 && (
+                {openAlertCount > 0 && (
                   <span className="font-mono text-[10px] font-semibold text-[#E05252]">
-                    {openAlerts.length}
+                    {openAlertCount}
                   </span>
                 )}
               </button>
@@ -275,9 +283,9 @@ export const AppLayout: React.FC = () => {
                 <>
                   <Icon className={`h-3.5 w-3.5 ${isActive ? 'text-[#E5854B]' : 'text-[#5C6370]'}`} />
                   <span>{label}</span>
-                  {label === 'Incidents' && openAlerts.length > 0 && (
+                  {label === 'Incidents' && openAlertCount > 0 && (
                     <span className="rounded bg-[#E05252]/20 px-1 py-0.2 font-mono text-[10px] font-semibold text-[#E05252]">
-                      {openAlerts.length}
+                      {openAlertCount}
                     </span>
                   )}
                 </>

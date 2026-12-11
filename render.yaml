@@ -3,8 +3,12 @@ services:
     name: droneguard-ai
     runtime: python
     plan: standard
-    buildCommand: cd frontend && npm install && npm run build && cd ../backend && pip install --extra-index-url https://download.pytorch.org/whl/cpu -r requirements.txt
-    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    buildCommand: >-
+      cd frontend && npm ci --no-audit --no-fund && npm run build &&
+      cd ../backend &&
+      pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch torchvision &&
+      pip install --no-cache-dir -r requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /health
     envVars:
       - key: PYTHON_VERSION

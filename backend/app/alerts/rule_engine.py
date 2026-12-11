@@ -106,17 +106,25 @@ def _alert_exists(
     location: Optional[str] = None,
     since_ts: Optional[datetime] = None,
 ) -> bool:
-    """Avoid creating duplicate alerts for the same ongoing incident window."""
+    """Avoid creating duplicate alerts for the same ongoing incident window at a location."""
     q = db.query(Alert).filter(Alert.rule_name == rule_name, Alert.status != "resolved")
     if since_ts is not None:
         q = q.filter(Alert.created_at >= since_ts)
     for alert in q.all():
         ev = alert.evidence_json or {}
-        if tracking_id and ev.get("tracking_id") == tracking_id:
-            return True
-        if not tracking_id and location and ev.get("location") == location:
+        same_loc = (location is None) or (ev.get("location") == location)
+        if tracking_id:
+            if ev.get("tracking_id") == tracking_id and same_loc:
+                return True
+        elif location and ev.get("location") == location:
             return True
     return False
+
+
+def _prioritize_detections(detections: list[Detection]) -> list[Detection]:
+    """Order detections with persons first, then vehicles, then other objects."""
+    priority = {"person": 0, "truck": 1, "car": 2, "bus": 3, "motorcycle": 4, "bicycle": 5}
+    return sorted(detections, key=lambda d: (priority.get(d.object_type, 10), -d.confidence))
 
 
 def evaluate_event_rules(
@@ -194,72 +202,90 @@ def evaluate_event_rules(
                     event.severity = sev
                     created_alerts.append(alert)
 
-    # RULE 2: RESTRICTED ZONE ENTRY
+    # RULE 2: RESTRICTED ZONE ENTRY — evaluate persons & vehicles individually per zone window
     if restricted_zone and detections:
-        primary = detections[0]
-        tid = primary.tracking_id or f"OBJ-{primary.id}"
-        if not _alert_exists(db, "rule_restricted_zone", tracking_id=tid):
-            sev = "high" if unusual_hour else "medium"
-            alert = Alert(
-                event_id=event.id,
-                title=f"Restricted Zone Entry: {event.location}",
-                category="Restricted-zone entry",
-                severity=sev,
-                reason=(
-                    f"{primary.object_type.capitalize()} ({tid}, conf {primary.confidence:.2f}) entered "
-                    f"configured restricted zone '{event.location}'."
-                ),
-                recommended_action=(
-                    "Verify access authorization logs for this zone and keep drone locked on subject."
-                ),
-                rule_name="rule_restricted_zone",
-                status="open",
-                evidence_json={
-                    "tracking_id": tid,
-                    "object_type": primary.object_type,
-                    "location": event.location,
-                    "frame_ids": [frame.id] if frame else [],
-                    "confidence": primary.confidence,
-                },
-                created_at=ts,
-            )
-            db.add(alert)
-            if event.severity == "low":
-                event.severity = sev
-            created_alerts.append(alert)
+        recent_cutoff = ts - timedelta(minutes=15)
+        for det in _prioritize_detections(detections):
+            tid = det.tracking_id or f"OBJ-{det.id}"
+            if not _alert_exists(
+                db,
+                "rule_restricted_zone",
+                tracking_id=tid,
+                location=event.location,
+                since_ts=recent_cutoff,
+            ):
+                if det.object_type == "person":
+                    sev = "critical" if unusual_hour else "high"
+                else:
+                    sev = "high" if unusual_hour else "medium"
+                alert = Alert(
+                    event_id=event.id,
+                    title=f"Restricted Zone Entry ({det.object_type.capitalize()}): {event.location}",
+                    category="Restricted-zone entry",
+                    severity=sev,
+                    reason=(
+                        f"{det.object_type.capitalize()} ({tid}, conf {det.confidence:.2f}) entered "
+                        f"configured restricted zone '{event.location}'."
+                    ),
+                    recommended_action=(
+                        "Verify access authorization logs for this zone and keep drone locked on subject."
+                    ),
+                    rule_name="rule_restricted_zone",
+                    status="open",
+                    evidence_json={
+                        "tracking_id": tid,
+                        "object_type": det.object_type,
+                        "location": event.location,
+                        "frame_ids": [frame.id] if frame else [],
+                        "confidence": det.confidence,
+                    },
+                    created_at=ts,
+                )
+                db.add(alert)
+                if event.severity == "low" or (sev in ("high", "critical") and event.severity == "medium"):
+                    event.severity = sev
+                created_alerts.append(alert)
 
     # RULE 3: UNUSUAL HOURS
     if unusual_hour and detections:
-        primary = detections[0]
-        tid = primary.tracking_id or f"OBJ-{primary.id}"
-        if not _alert_exists(db, "rule_unusual_hours", tracking_id=tid):
-            alert = Alert(
-                event_id=event.id,
-                title=f"After-Hours Activity at {event.location}",
-                category="Unusual activity",
-                severity="high",
-                reason=(
-                    f"{primary.object_type.capitalize()} ({tid}) detected at {ts.strftime('%H:%M')} "
-                    f"within configured restricted hours "
-                    f"({settings_row.restricted_hours_start}–{settings_row.restricted_hours_end})."
-                ),
-                recommended_action=(
-                    "Cross-check night shift roster and initiate continuous tracking until subject exits."
-                ),
-                rule_name="rule_unusual_hours",
-                status="open",
-                evidence_json={
-                    "tracking_id": tid,
-                    "location": event.location,
-                    "restricted_window": f"{settings_row.restricted_hours_start}-{settings_row.restricted_hours_end}",
-                    "frame_ids": [frame.id] if frame else [],
-                },
-                created_at=ts,
-            )
-            db.add(alert)
-            if event.severity in ("low", "medium"):
-                event.severity = "high"
-            created_alerts.append(alert)
+        recent_cutoff = ts - timedelta(minutes=15)
+        for det in _prioritize_detections(detections):
+            tid = det.tracking_id or f"OBJ-{det.id}"
+            if not _alert_exists(
+                db,
+                "rule_unusual_hours",
+                tracking_id=tid,
+                location=event.location,
+                since_ts=recent_cutoff,
+            ):
+                alert = Alert(
+                    event_id=event.id,
+                    title=f"After-Hours Activity at {event.location}",
+                    category="Unusual activity",
+                    severity="high",
+                    reason=(
+                        f"{det.object_type.capitalize()} ({tid}) detected at {ts.strftime('%H:%M')} "
+                        f"within configured restricted hours "
+                        f"({settings_row.restricted_hours_start}–{settings_row.restricted_hours_end})."
+                    ),
+                    recommended_action=(
+                        "Cross-check night shift roster and initiate continuous tracking until subject exits."
+                    ),
+                    rule_name="rule_unusual_hours",
+                    status="open",
+                    evidence_json={
+                        "tracking_id": tid,
+                        "object_type": det.object_type,
+                        "location": event.location,
+                        "restricted_window": f"{settings_row.restricted_hours_start}-{settings_row.restricted_hours_end}",
+                        "frame_ids": [frame.id] if frame else [],
+                    },
+                    created_at=ts,
+                )
+                db.add(alert)
+                if event.severity in ("low", "medium"):
+                    event.severity = "high"
+                created_alerts.append(alert)
 
     # RULE 4: REPEATED VEHICLE DETECTION (only with tracking evidence)
     vehicle_dets = [d for d in detections if d.object_type in ("truck", "car", "bus") and d.tracking_id]
